@@ -115,6 +115,7 @@ jobs:
             mingw-w64-ucrt-x86_64-gcc
             mingw-w64-ucrt-x86_64-openssl
             zip
+            unzip
       - name: Build static exe
         run: >
           g++ -std=c++17 -O2 -Wall -Wextra -static -s sahuji.cpp -o sahuji.exe
