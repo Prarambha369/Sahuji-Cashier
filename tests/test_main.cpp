@@ -631,4 +631,39 @@ TEST_CASE("app: admin login warns about unreadable data lines") {
     CHECK_CONTAINS(out, "customers.dat has 1 line(s) that could not be read");
 }
 
+TEST_CASE("csv: literal quotes inside unquoted legacy fields are kept") {
+    TempDir d;
+    d.write(PRODUCT_FILE, "3,5\" PVC pipe,01-01-25,10,20,5,0,0\n");
+    auto v = Store(d.str()).load_products();
+    CHECK_EQ(v.size(), size_t(1));
+    CHECK_EQ(v[0].name, std::string("5\" PVC pipe"));
+}
+
+TEST_CASE("report periods are validated") {
+    CHECK(valid_period(""));
+    CHECK(valid_period("2026-12"));
+    CHECK(valid_period("2026-12-01"));
+    CHECK(!valid_period("2026-1"));
+    CHECK(!valid_period("2026-13"));
+    CHECK(!valid_period("2026-12-32"));
+    CHECK(!valid_period("december"));
+    TempDir d;
+    set_admin_password(Store(d.str()), "password1");
+    std::string out = run_script(d, {"2", "password1", "9", "2026-1", "2026-12", "", "0", "exit"});
+    CHECK_CONTAINS(out, "Please use YYYY-MM");
+    CHECK_CONTAINS(out, "Sales Report (2026-12)");
+}
+
+TEST_CASE("checkout: selling the last fractional unit leaves exactly zero") {
+    TempDir d;
+    Store s(d.str());
+    s.save_products({make_product(1, "Rice", 80, 0.3)});
+    Cart c;
+    CHECK_EQ(c.add(s.load_products()[0], 0.1), std::string(""));
+    CHECK_EQ(c.add(s.load_products()[0], 0.2), std::string(""));
+    CHECK(checkout(s, c, GUEST_ID, "Guest").ok);
+    CHECK(s.load_products()[0].qty == 0.0);
+    CHECK_CONTAINS(d.read(PRODUCT_FILE), ",80,0,0,0");
+}
+
 int main(int argc, char** argv) { return th::run_all(argc > 1 ? argv[1] : ""); }

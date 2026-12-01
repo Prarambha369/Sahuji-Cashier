@@ -83,7 +83,7 @@ inline int run_all(const std::string& filter = "") {
     do {                                                                                            \
         double th_a = (a);                                                                          \
         double th_b = (b);                                                                          \
-        if (std::fabs(th_a - th_b) > 1e-6) {                                                        \
+        if (!(std::fabs(th_a - th_b) <= 1e-6)) { /* also fails on NaN */                                                        \
             std::ostringstream th_oss;                                                              \
             th_oss << __FILE__ << ":" << __LINE__ << ": CHECK_NEAR(" #a ", " #b ") failed: " << th_a \
                    << " vs " << th_b;                                                               \

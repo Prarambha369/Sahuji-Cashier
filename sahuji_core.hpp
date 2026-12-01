@@ -111,6 +111,23 @@ inline bool valid_text(const std::string& s) {
     return !trim(s).empty() && s.find('\n') == std::string::npos && s.find('\r') == std::string::npos;
 }
 
+// Report period filter: "", "YYYY-MM" or "YYYY-MM-DD".
+inline bool valid_period(const std::string& p) {
+    if (p.empty()) return true;
+    if (p.size() != 7 && p.size() != 10) return false;
+    for (std::size_t i = 0; i < p.size(); ++i) {
+        bool dash = (i == 4 || i == 7);
+        if (dash ? p[i] != '-' : !std::isdigit(static_cast<unsigned char>(p[i]))) return false;
+    }
+    int month = std::stoi(p.substr(5, 2));
+    if (month < 1 || month > 12) return false;
+    if (p.size() == 10) {
+        int day = std::stoi(p.substr(8, 2));
+        if (day < 1 || day > 31) return false;
+    }
+    return true;
+}
+
 inline std::string timestamp_now() {
     std::time_t t = std::time(nullptr);
     std::tm tm{};
@@ -152,7 +169,7 @@ inline std::vector<std::string> csv_split(const std::string& line) {
             } else {
                 cur += c;
             }
-        } else if (c == '"') {
+        } else if (c == '"' && cur.empty()) {  // only a leading quote starts a quoted field
             in_quotes = true;
         } else if (c == ',') {
             fields.push_back(cur);
@@ -402,9 +419,8 @@ public:
             std::ofstream f(tmp, std::ios::binary | std::ios::trunc);
             if (!f) return false;
             f << content;
-            f.flush();
-            if (!f) {
-                f.close();
+            f.close();
+            if (f.fail()) {
                 std::remove(tmp.c_str());
                 return false;
             }
@@ -550,6 +566,7 @@ inline CheckoutResult checkout(const Store& store, const Cart& cart, int custome
     for (const auto& it : cart.items()) {
         int idx = find_product(products, it.product_id);
         products[idx].qty -= it.qty;
+        if (products[idx].qty < 1e-9) products[idx].qty = 0;
         BillLine b;
         b.bill_no = bill_no;
         b.timestamp = timestamp;
@@ -573,8 +590,12 @@ inline CheckoutResult checkout(const Store& store, const Cart& cart, int custome
     }
     if (!store.save_products(products)) {
         bills.resize(bills.size() - r.lines.size());
-        store.save_bills(bills);
-        r.error = "Could not update stock. The sale was cancelled.";
+        if (!store.save_bills(bills)) {
+            r.error = "Could not update stock, and could not undo bill #" + std::to_string(bill_no) +
+                      ". Check bills.dat before retrying.";
+        } else {
+            r.error = "Could not update stock. The sale was cancelled.";
+        }
         r.lines.clear();
         return r;
     }
@@ -650,7 +671,8 @@ inline std::string save_receipt(const Store& store, const std::vector<BillLine>&
     std::ofstream f(p, std::ios::trunc);
     if (!f) return "";
     f << format_receipt(lines, tendered);
-    return f ? p : "";
+    f.close();
+    return f.fail() ? "" : p;
 }
 
 // Group bill lines into bills, in file order. Legacy (bill_no 0) lines are each their own bill.

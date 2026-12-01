@@ -30,7 +30,7 @@ CID=$(grep -o 'Customer ID generated: [0-9]*' <<<"$OUT" | grep -o '[0-9]*$') || 
 OUT=$(printf '%s\n' 3 y "$CID" 101 5 102 1 checkout 200 250 exit | run)
 grep -q "Amount must be at least 203.00" <<<"$OUT" || fail "short cash accepted"
 grep -q "Purchase successful!" <<<"$OUT" || fail "checkout"
-grep -q "TOTAL *203.00" <<<"$OUT" || fail "receipt total"
+grep -Eq "^TOTAL +203\.00$" <<<"$OUT" || fail "receipt total"
 grep -q "Change *47.00" <<<"$OUT" || fail "change"
 [ -f "$DATA/receipts/bill-000001.txt" ] || fail "receipt file"
 

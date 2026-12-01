@@ -387,9 +387,14 @@ private:
     }
 
     void show_sales_report() {
-        std::string period = ask("Period: blank = all time, 'today', YYYY-MM or YYYY-MM-DD: ");
-        if (is_cancel(period)) return;
-        if (period == "today") period = timestamp_now().substr(0, 10);
+        std::string period;
+        while (true) {
+            period = ask("Period: blank = all time, 'today', YYYY-MM or YYYY-MM-DD: ");
+            if (is_cancel(period)) return;
+            if (period == "today") period = timestamp_now().substr(0, 10);
+            if (valid_period(period)) break;
+            out_ << "Please use YYYY-MM (e.g. 2026-12) or YYYY-MM-DD (e.g. 2026-12-01).\n";
+        }
         SalesReport r = sales_report(store_.load_bills(), period);
         out_ << "\n--- Sales Report (" << (period.empty() ? "all time" : period) << ") ---\n";
         out_ << "Bills       : " << r.bill_count << "\n";
@@ -450,7 +455,9 @@ private:
         // Prefer the receipt saved at checkout: it also has the cash and change.
         std::string path = receipt_path(store_, no);
         std::ifstream saved(path);
-        if (saved) {
+        if (std::filesystem::exists(path) && !saved) {
+            out_ << "Error: " << path << " exists but cannot be read; it was not overwritten.\n";
+        } else if (saved) {
             std::stringstream ss;
             ss << saved.rdbuf();
             out_ << "\n" << ss.str() << "(Saved receipt: " << path << ")\n";
@@ -505,6 +512,7 @@ private:
             if (idx < 0) { out_ << "Product not found.\n"; continue; }
             double qty = 0;
             if (!ask_double("Enter quantity to buy: ", qty, 0.001, 1e15)) continue;
+            qty = std::round(qty * 1000.0) / 1000.0;  // same 3-decimal precision as shown
             std::string err = cart.add(products[idx], qty);
             if (!err.empty()) out_ << err << "\n";
             else out_ << "Added " << qty_str(qty) << " x " << products[idx].name << ".\n";
@@ -521,7 +529,7 @@ private:
             std::string s = ask("Cash received (blank = exact amount, 'back' to keep shopping): ");
             if (is_cancel(s)) return false;
             if (s.empty()) { tendered = total; break; }
-            if (parse_double(s, tendered) && round2(tendered) >= total) break;
+            if (parse_double(s, tendered) && tendered <= 1e12 && round2(tendered) >= total) break;
             out_ << "Amount must be at least " << money(total) << ".\n";
         }
         CheckoutResult r = checkout(store_, cart, customer_id, customer_name);
@@ -529,6 +537,8 @@ private:
         out_ << "\nPurchase successful!\n\n" << format_receipt(r.lines, tendered);
         std::string path = save_receipt(store_, r.lines, tendered);
         if (!path.empty()) out_ << "Receipt saved to " << path << "\n";
+        else out_ << "Warning: the sale is recorded, but the receipt file could not be saved. "
+                     "Reprint it later from Admin > 12.\n";
         cart.clear();
         return true;
     }
