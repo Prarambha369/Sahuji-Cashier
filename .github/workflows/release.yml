@@ -1,0 +1,267 @@
+name: Release
+
+# Builds self-contained binaries for Linux, Windows and macOS and attaches them
+# to the GitHub release for a tag. Existing release assets (e.g. the demo video)
+# and the release notes are left untouched.
+#
+#   - push a tag v*            -> build that tag and upload
+#   - Actions > Release > Run  -> build an existing tag (input) and upload
+#   - pull request             -> build only (dry run), nothing is uploaded
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Existing tag to build and attach binaries to (e.g. v2.0.0)'
+        required: true
+  pull_request:
+    paths:
+      - '.github/workflows/release.yml'
+
+permissions:
+  contents: read
+
+env:
+  OPENSSL_VERSION: '3.5.4'
+  OPENSSL_SHA256: '967311f84955316969bdb1d8d4b983718ef42338639c621ec4c34fddef355e99'
+  MACOS_MIN: '11.0'
+
+jobs:
+  meta:
+    name: Resolve tag
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.tag.outputs.tag }}
+      ref: ${{ steps.tag.outputs.ref }}
+      publish: ${{ steps.tag.outputs.publish }}
+    steps:
+      - id: tag
+        env:
+          EVENT: ${{ github.event_name }}
+          INPUT_TAG: ${{ github.event.inputs.tag }}
+          REF_NAME: ${{ github.ref_name }}
+          SHA: ${{ github.sha }}
+        run: |
+          case "$EVENT" in
+            workflow_dispatch) tag="$INPUT_TAG"; ref="refs/tags/$INPUT_TAG"; publish=true ;;
+            push)              tag="$REF_NAME";  ref="refs/tags/$REF_NAME";  publish=true ;;
+            *)                 tag="dev";        ref="$SHA";                 publish=false ;;
+          esac
+          if ! [[ "$tag" =~ ^(v[0-9A-Za-z._-]+|dev)$ ]]; then
+            echo "::error::Invalid tag '$tag'"; exit 1
+          fi
+          {
+            echo "tag=$tag"
+            echo "ref=$ref"
+            echo "publish=$publish"
+          } >> "$GITHUB_OUTPUT"
+
+  linux:
+    name: Linux x86_64 (static, musl)
+    needs: meta
+    runs-on: ubuntu-latest
+    env:
+      TAG: ${{ needs.meta.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.meta.outputs.ref }}
+      - name: Build fully static binary in Alpine
+        run: |
+          docker run --rm -v "$PWD":/src -w /src alpine:3.20 sh -euc '
+            apk add --no-cache g++ openssl-dev openssl-libs-static >/dev/null
+            g++ -std=c++17 -O2 -Wall -Wextra -static -s sahuji.cpp -o sahuji -lcrypto
+          '
+      - name: Check the binary is static
+        run: |
+          file sahuji
+          file sahuji | grep -Eq 'statically linked|static-pie linked'
+          ! ldd sahuji 2>/dev/null | grep -q '=>'
+      - name: CLI smoke test (on the Ubuntu host, outside the build container)
+        run: bash tests/cli_smoke.sh ./sahuji
+      - name: Package
+        run: |
+          name="sahuji-${TAG}-linux-x86_64"
+          mkdir -p "dist/$name"
+          cp sahuji README.md LICENSE "dist/$name/"
+          tar -C dist -czf "$name.tar.gz" "$name"
+          tar -tzvf "$name.tar.gz"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux
+          path: sahuji-*-linux-x86_64.tar.gz
+          if-no-files-found: error
+
+  windows:
+    name: Windows x86_64 (static)
+    needs: meta
+    runs-on: windows-latest
+    env:
+      TAG: ${{ needs.meta.outputs.tag }}
+    defaults:
+      run:
+        shell: msys2 {0}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.meta.outputs.ref }}
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: true
+          install: >-
+            mingw-w64-ucrt-x86_64-gcc
+            mingw-w64-ucrt-x86_64-openssl
+            zip
+            unzip
+      - name: Build static exe
+        run: >
+          g++ -std=c++17 -O2 -Wall -Wextra -static -s sahuji.cpp -o sahuji.exe
+          -lcrypto -lws2_32 -lcrypt32 -lbcrypt -ladvapi32 -luser32
+      - name: Check for non-system DLL dependencies
+        run: |
+          objdump -p sahuji.exe | grep 'DLL Name' | tee dlls.txt
+          # Only Windows system DLLs / the Universal CRT are allowed.
+          if grep -viE 'DLL Name: (api-ms-win-[a-z0-9-]+|kernel32|user32|advapi32|ws2_32|crypt32|bcrypt|msvcrt|ucrtbase|ntdll|shell32|ole32|gdi32|secur32)\.dll' dlls.txt; then
+            echo "::error::sahuji.exe depends on non-system DLLs (listed above)"; exit 1
+          fi
+      - name: Smoke-run outside MSYS2 (plain PowerShell, no MinGW on PATH)
+        shell: pwsh
+        run: |
+          $env:SAHUJI_DATA_DIR = Join-Path $env:RUNNER_TEMP 'sahuji-data'
+          New-Item -ItemType Directory -Force $env:SAHUJI_DATA_DIR | Out-Null
+          $out = "4`n" | .\sahuji.exe
+          $out
+          if ($LASTEXITCODE -ne 0) { throw "sahuji.exe exited with $LASTEXITCODE" }
+          if (-not ($out -match 'SAHUJI')) { throw "unexpected output" }
+      - name: Package
+        run: |
+          name="sahuji-${TAG}-windows-x86_64"
+          mkdir -p "dist/$name"
+          cp sahuji.exe README.md LICENSE "dist/$name/"
+          (cd dist && zip -r -9 "../$name.zip" "$name")
+          unzip -l "$name.zip"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: sahuji-*-windows-x86_64.zip
+          if-no-files-found: error
+
+  macos:
+    name: macOS universal (arm64 + x86_64)
+    needs: meta
+    runs-on: macos-latest
+    env:
+      TAG: ${{ needs.meta.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.meta.outputs.ref }}
+      - name: Cache static OpenSSL
+        id: cache
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/openssl
+          key: openssl-${{ env.OPENSSL_VERSION }}-macos${{ env.MACOS_MIN }}-arm64-x86_64-v1
+      - name: Build static libcrypto for arm64 and x86_64
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          curl -fsSL -o openssl.tar.gz \
+            "https://github.com/openssl/openssl/releases/download/openssl-${OPENSSL_VERSION}/openssl-${OPENSSL_VERSION}.tar.gz"
+          echo "${OPENSSL_SHA256}  openssl.tar.gz" | shasum -a 256 -c -
+          for arch in arm64 x86_64; do
+            rm -rf "src-$arch" && mkdir "src-$arch"
+            tar -xzf openssl.tar.gz -C "src-$arch" --strip-components=1
+            (
+              cd "src-$arch"
+              ./Configure "darwin64-${arch}-cc" no-shared no-tests no-apps no-docs no-module \
+                "-mmacosx-version-min=${MACOS_MIN}" --prefix="$RUNNER_TEMP/openssl/$arch"
+              make -j"$(sysctl -n hw.ncpu)" build_libs >/dev/null
+              make install_dev >/dev/null
+            )
+          done
+          ls -l "$RUNNER_TEMP"/openssl/*/lib*/libcrypto.a
+      - name: Build universal binary
+        run: |
+          set -euo pipefail
+          for arch in arm64 x86_64; do
+            p="$RUNNER_TEMP/openssl/$arch"
+            lib="$(ls "$p"/lib*/libcrypto.a | head -1)"
+            clang++ -std=c++17 -O2 -Wall -Wextra -arch "$arch" -mmacosx-version-min="$MACOS_MIN" \
+              -I"$p/include" sahuji.cpp "$lib" -o "sahuji-$arch"
+          done
+          lipo -create -output sahuji sahuji-arm64 sahuji-x86_64
+          strip -x sahuji
+          codesign --force --sign - sahuji
+      - name: Inspect binary (arch, deployment target, linked libraries)
+        run: |
+          file sahuji
+          lipo -archs sahuji
+          lipo -archs sahuji | grep -q arm64
+          lipo -archs sahuji | grep -q x86_64
+          vtool -show-build sahuji | grep -E 'platform|minos' || true
+          otool -L sahuji
+          # Only system libraries may be linked (no Homebrew libcrypto).
+          if otool -L sahuji | tail -n +2 | grep -v -E '^[[:space:]]+(/usr/lib/|/System/)' | grep -v ':$'; then
+            echo "::error::non-system dylib dependency"; exit 1
+          fi
+      - name: CLI smoke test (arm64 slice)
+        run: bash tests/cli_smoke.sh ./sahuji
+      - name: CLI smoke test (x86_64 slice under Rosetta, best effort)
+        continue-on-error: true
+        run: |
+          softwareupdate --install-rosetta --agree-to-license >/dev/null 2>&1 || true
+          lipo -thin x86_64 sahuji -output sahuji-x86_64-only
+          arch -x86_64 ./sahuji-x86_64-only </dev/null >/dev/null 2>&1 || { echo "Rosetta not available"; exit 1; }
+          bash tests/cli_smoke.sh ./sahuji-x86_64-only
+      - name: Package
+        run: |
+          name="sahuji-${TAG}-macos-universal"
+          mkdir -p "dist/$name"
+          cp sahuji README.md LICENSE "dist/$name/"
+          tar -C dist -czf "$name.tar.gz" "$name"
+          tar -tzvf "$name.tar.gz"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos
+          path: sahuji-*-macos-universal.tar.gz
+          if-no-files-found: error
+
+  publish:
+    name: Upload to release
+    needs: [meta, linux, windows, macos]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      TAG: ${{ needs.meta.outputs.tag }}
+      PUBLISH: ${{ needs.meta.outputs.publish }}
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: assets
+          merge-multiple: true
+      - name: Checksums
+        working-directory: assets
+        run: |
+          sha256sum sahuji-* > SHA256SUMS
+          cat SHA256SUMS
+          ls -l
+      - name: Upload (keeps existing assets and release notes)
+        if: env.PUBLISH == 'true'
+        working-directory: assets
+        run: |
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            gh release create "$TAG" --verify-tag --title "$TAG" --notes ""
+          fi
+          gh release upload "$TAG" sahuji-* SHA256SUMS --clobber
+          gh release view "$TAG" --json assets --jq '.assets[] | "\(.name)\t\(.size)"'
+      - name: Dry run summary
+        if: env.PUBLISH != 'true'
+        run: echo "Pull request build - nothing uploaded."

@@ -10,6 +10,7 @@
 
 ## Contents
 - [Features](#features)
+- [Download](#download)
 - [Quick start](#quick-start)
 - [Using the app](#using-the-app)
 - [Data files](#data-files)
@@ -56,6 +57,24 @@ All screenshots are taken from the current build by the same script.
 | **Saved receipt file**<br>![receipts/bill-000001.txt written at checkout](docs/screenshots/03-saved-receipt.png) | **Sales report**<br>![Sales report with revenue, tax and top products](docs/screenshots/04-sales-report.png) |
 | **Admin: edit product**<br>![Editing a product, blank keeps a value](docs/screenshots/05-edit-product.png) | **Low-stock alerts**<br>![Low-stock report](docs/screenshots/06-low-stock.png) |
 | **Customers and top customer**<br>![Customer list with spend and the top customer](docs/screenshots/07-customers.png) | |
+
+---
+
+## Download
+
+Ready-made binaries are attached to every release. **[Get the latest release](https://github.com/Prarambha369/Sahuji-Cashier/releases/latest)** and pick the file for your system. Nothing else needs to be installed, because OpenSSL is built into each binary.
+
+| System | File | Run it |
+|---|---|---|
+| Linux x86_64 (any distro) | `sahuji-<version>-linux-x86_64.tar.gz` | `tar xzf sahuji-*-linux-x86_64.tar.gz && ./sahuji-*-linux-x86_64/sahuji` |
+| Windows 10/11 x86_64 | `sahuji-<version>-windows-x86_64.zip` | Unzip, then run `sahuji.exe` from Command Prompt or PowerShell |
+| macOS 11+ (Apple Silicon and Intel) | `sahuji-<version>-macos-universal.tar.gz` | `tar xzf sahuji-*-macos-universal.tar.gz && ./sahuji-*-macos-universal/sahuji` |
+
+- **macOS:** the binary is not notarized, so Gatekeeper may block it the first time. Run `xattr -d com.apple.quarantine ./sahuji-*-macos-universal/sahuji` once, or right-click it in Finder and choose **Open**.
+- **Windows:** SmartScreen may show "Windows protected your PC". Click **More info**, then **Run anyway**.
+- **Checksums:** each release includes `SHA256SUMS`. Check your download with `sha256sum -c SHA256SUMS --ignore-missing` (on macOS: `shasum -a 256 -c SHA256SUMS --ignore-missing`; on Windows PowerShell: `Get-FileHash .\sahuji-*-windows-x86_64.zip -Algorithm SHA256` and compare it with the matching line in `SHA256SUMS`).
+
+The app keeps its data in the folder you run it from (see [Data files](#data-files)). To build from source instead, see [Quick start](#quick-start).
 
 ---
 
