@@ -46,3 +46,14 @@
 !/venv/lib64/
 !/venv/pyvenv.cfg
 !/.idea/
+
+# Build output
+build/
+cmake-build-*/
+/sahuji
+
+# App data (created at runtime)
+*.dat
+*.dat.tmp
+adminpwd.txt
+receipts/
