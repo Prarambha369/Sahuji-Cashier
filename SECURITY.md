@@ -24,8 +24,14 @@ always-available default credential and any readable copy of the admin password.
   no longer works.
 
 ### Notes and limits
-- The build now requires OpenSSL and links with `-lcrypto`:
-  `g++ -std=c++17 sahuji.cpp -o sahuji -lcrypto`.
+- The build requires OpenSSL and links with `-lcrypto`:
+  `g++ -std=c++17 sahuji.cpp -o sahuji -lcrypto` (or `cmake -B build && cmake --build build`).
+- The record format is unchanged since the salted-hash release, so existing
+  `adminpwd.dat` files keep working. If the OS random generator fails, the app
+  now refuses to save a password instead of falling back to a weak `rand()` salt.
+- Data files are written to a temporary file and renamed into place, so an
+  interrupted save cannot truncate them. Set `SAHUJI_DATA_DIR` to keep the data
+  in a directory with restricted permissions.
 - SHA-256 with a simple salt is acceptable for this offline console app, but it
   is not a substitute for a PBKDF2/bcrypt/scrypt/argon2 KDF. If hardening this
   further, hash with `PKCS5_PBKDF2_HMAC` and a high iteration count.
