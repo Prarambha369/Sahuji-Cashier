@@ -70,7 +70,7 @@ Ready-made binaries are attached to every release. **[Get the latest release](ht
 | Windows 10/11 x86_64 | `sahuji-<version>-windows-x86_64.zip` | Unzip, then run `sahuji.exe` from Command Prompt or PowerShell |
 | macOS 11+ (Apple Silicon and Intel) | `sahuji-<version>-macos-universal.tar.gz` | `tar xzf sahuji-*-macos-universal.tar.gz && ./sahuji-*-macos-universal/sahuji` |
 
-- **macOS:** the binary is not notarized, so Gatekeeper may block it the first time. Run `xattr -d com.apple.quarantine ./sahuji-*-macos-universal/sahuji` once, or right-click it in Finder and choose **Open**.
+- **macOS:** the binary is not notarized, so Gatekeeper may block it the first time. Run `xattr -d com.apple.quarantine ./sahuji-*-macos-universal/sahuji` once. Or try to run it, then open **System Settings → Privacy & Security** and click **Open Anyway** (on macOS 14 and older, right-clicking it in Finder and choosing **Open** also works).
 - **Windows:** SmartScreen may show "Windows protected your PC". Click **More info**, then **Run anyway**.
 - **Checksums:** each release includes `SHA256SUMS`. Check your download with `sha256sum -c SHA256SUMS --ignore-missing` (on macOS: `shasum -a 256 -c SHA256SUMS --ignore-missing`; on Windows PowerShell: `Get-FileHash .\sahuji-*-windows-x86_64.zip -Algorithm SHA256` and compare it with the matching line in `SHA256SUMS`).
 
