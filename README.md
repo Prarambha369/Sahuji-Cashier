@@ -3,7 +3,6 @@
 [![CI](https://github.com/Prarambha369/Sahuji-Cashier/actions/workflows/ci.yml/badge.svg)](https://github.com/Prarambha369/Sahuji-Cashier/actions/workflows/ci.yml)
 [![Apache License 2.0](https://img.shields.io/badge/License-Apache%202.0-red.svg)](LICENSE)
 [![GitHub Stars](https://img.shields.io/github/stars/Prarambha369/Sahuji-Cashier.svg?style=social)](https://github.com/Prarambha369/Sahuji-Cashier)
-[![HackaTime](https://hackatime-badge.hackclub.com/U0894AG5K1C/-SAHUJI-CASHIER)](https://hackatime.hackclub.com/U0894AG5K1C)
 
 **SAHUJI** is a small point-of-sale app for corner shops that runs in a terminal. It handles stock, customer IDs, multi-item bills with cash and change, printable receipts and daily sales reports. It is plain C++17 with one dependency (OpenSSL, for password hashing), keeps its data in readable CSV files, and builds on Linux, macOS and Windows.
 
@@ -39,86 +38,24 @@
 | **Admin security** | No default password: you create one on first run, and it is stored only as a salted SHA-256 hash |
 | **Safe storage** | Each file is written to a temp file and then renamed over the old one. A sale saves completely or not at all. Damaged lines are kept in the file and flagged when you log in as admin, never deleted. Commas in names are quoted, and files from older versions still load |
 
+### Demo
+
+![SAHUJI Cashier walkthrough: add products, edit a product, register a customer, sell through the cart, reports and the saved receipt](docs/demo.gif)
+
+🎬 **[Full walkthrough video (MP4)](https://github.com/Prarambha369/Sahuji-Cashier/releases/download/v2.0.0/sahuji-demo-v2.0.0.mp4)**: launch, add products, edit a product, sell via the cart, print the receipt, run reports and exit. The video is recorded by a script, [`docs/demo.tape`](docs/demo.tape); see [Re-recording the demo](#re-recording-the-demo).
+
+Previous demo: [video of an earlier version](https://hc-cdn.hel1.your-objectstorage.com/s/v3/36e0dd2a5c46fef6a8141f9dc83062cd44e5cfa5_sahuji_app_run.mp4)
+
 ### Screenshots
 
-These are real captures from the current build.
+All screenshots are taken from the current build by the same script.
 
-**Main menu**
-```text
-			==============================
-			   SAHUJI Cashier App
-			==============================
-
-1. Customer ID (generate / look up)
-2. Admin
-3. User (shop & checkout)
-4. Exit
-```
-
-**Checkout and receipt**
-```text
---- Cart ---
-ID      Item                       Qty     Price      Total
-101     Wai Wai Noodles              5     22.60     113.00
-103     Lux Soap                     2     55.94     111.88
-102     DDC Milk 1L                  1     90.00      90.00
-Total (tax incl.)                                    314.88
-Cash received (blank = exact amount, 'back' to keep shopping): 500
-
-Purchase successful!
-
-============================================
-              SAHUJI CASHIER
-============================================
-Bill No : 000001
-Date    : 2026-12-01 14:02:59
-Customer: Hari Sharma (ID 9890)
---------------------------------------------
-Item                   Qty    Price    Total
---------------------------------------------
-Wai Wai Noodles          5    22.60   113.00
-Lux Soap                 2    55.94   111.88
-DDC Milk 1L              1    90.00    90.00
---------------------------------------------
-Tax included                           25.88
-TOTAL                                 314.88
-Cash                                  500.00
-Change                                185.12
-============================================
-        Thank you for shopping with us!
-Receipt saved to ./receipts/bill-000001.txt
-```
-
-**Admin: sales report, low stock, top customer**
-```text
-! 1 product(s) are low on stock. See option 10.
-
---- Sales Report (all time) ---
-Bills       : 1
-Units sold  : 8
-Revenue     : 314.88
-Tax incl.   : 25.88
-Avg. bill   : 314.88
-
-Top products:
-ID      Name                      Units     Revenue
-101     Wai Wai Noodles               5      113.00
-103     Lux Soap                      2      111.88
-102     DDC Milk 1L                   1       90.00
-
---- Low-Stock Alerts (qty <= 5) ---
-ID      Name                        Qty        MRP       Price
---------------------------------------------------------------
-102     DDC Milk 1L                   2      90.00       90.00  LOW
-
---- Customers ---
-ID      Name                  Citizenship      Bills       Spent
-9890    Hari Sharma           CIT-77               1      314.88
-
-Top customer (gift hamper): Hari Sharma (ID 9890), 1 bill(s), 314.88 spent
-```
-
-📹 [Video walkthrough](https://hc-cdn.hel1.your-objectstorage.com/s/v3/36e0dd2a5c46fef6a8141f9dc83062cd44e5cfa5_sahuji_app_run.mp4) (recorded on an earlier version)
+| | |
+|---|---|
+| **Main menu**<br>![Main menu](docs/screenshots/01-main-menu.png) | **Cart checkout and receipt**<br>![Cart checkout with cash, change and the printed receipt](docs/screenshots/02-checkout-receipt.png) |
+| **Saved receipt file**<br>![receipts/bill-000001.txt written at checkout](docs/screenshots/03-saved-receipt.png) | **Sales report**<br>![Sales report with revenue, tax and top products](docs/screenshots/04-sales-report.png) |
+| **Admin: edit product**<br>![Editing a product, blank keeps a value](docs/screenshots/05-edit-product.png) | **Low-stock alerts**<br>![Low-stock report](docs/screenshots/06-low-stock.png) |
+| **Customers and top customer**<br>![Customer list with spend and the top customer](docs/screenshots/07-customers.png) | |
 
 ---
 
@@ -238,6 +175,16 @@ ctest --test-dir build --output-on-failure
 
 To run a single group: `./build/sahuji_tests checkout`.
 
+### Re-recording the demo
+
+The GIF, MP4 and screenshots come from [`docs/demo.tape`](docs/demo.tape), which uses [vhs](https://github.com/charmbracelet/vhs). vhs needs `ttyd` and `ffmpeg`. The script runs in a fresh temp folder, so your real data is never touched:
+
+```sh
+cmake -B build && cmake --build build
+vhs docs/demo.tape    # writes docs/demo.mp4 and docs/screenshots/*.png
+bash docs/make-gif.sh # turns the MP4 into docs/demo.gif for this README
+```
+
 ---
 
 ## Project structure
@@ -252,6 +199,11 @@ To run a single group: `./build/sahuji_tests checkout`.
 │   ├── test_harness.hpp  # Tiny dependency-free test framework
 │   ├── test_main.cpp     # Unit + scripted end-to-end tests
 │   └── cli_smoke.sh      # Pipes a session into the real binary
+├── docs/
+│   ├── demo.tape         # Scripted walkthrough (vhs) → demo.mp4 + screenshots
+│   ├── make-gif.sh       # demo.mp4 → demo.gif (ffmpeg)
+│   ├── demo.gif
+│   └── screenshots/
 ├── CMakeLists.txt
 ├── .github/workflows/ci.yml
 ├── SECURITY.md
