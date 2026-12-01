@@ -307,13 +307,17 @@ private:
     }
 
     // Optional edit of a numeric field: blank keeps the current value.
-    void edit_number(const std::string& label, double& field, double min, double max) {
+    // Optional edit of a numeric field: blank keeps the current value.
+    // Returns false if the user typed a cancel word.
+    bool edit_number(const std::string& label, double& field, double min, double max) {
         while (true) {
             std::string s = ask("Enter new " + label + " [" + num(field) + "] (blank to keep): ");
-            if (s.empty()) return;
+            if (s.empty()) return true;
+            if (is_cancel(s)) return false;
             double v = 0;
-            if (parse_double(s, v) && v >= min && v <= max) { field = v; return; }
-            out_ << "Invalid value. Enter a number between " << min << " and " << (max >= 1e12 ? std::string("any") : num(max)) << ".\n";
+            if (parse_double(s, v) && v >= min && v <= max) { field = v; return true; }
+            if (max >= 1e12) out_ << "Invalid value. Enter a number of at least " << num(min) << ".\n";
+            else out_ << "Invalid value. Enter a number between " << num(min) << " and " << num(max) << ".\n";
         }
     }
 
@@ -322,15 +326,17 @@ private:
         int idx = pick_product(products, "Enter product ID to edit: ");
         if (idx < 0) return;
         Product p = products[idx];
+        auto cancelled = [&]() { out_ << "Edit cancelled. Nothing saved.\n"; };
         std::string s = ask("Enter new name [" + p.name + "] (blank to keep): ");
+        if (is_cancel(s)) return cancelled();
         if (!s.empty()) p.name = s;
         s = ask("Enter new mfg date [" + p.mfg_date + "] (blank to keep): ");
+        if (is_cancel(s)) return cancelled();
         if (!s.empty()) p.mfg_date = s;
-        edit_number("cost price", p.cost_price, 0, 1e15);
-        edit_number("MRP", p.mrp, 0, 1e15);
-        edit_number("quantity", p.qty, 0, 1e15);
-        edit_number("tax %", p.tax, 0, 100);
-        edit_number("discount %", p.discount, 0, 100);
+        if (!edit_number("cost price", p.cost_price, 0, 1e15) || !edit_number("MRP", p.mrp, 0, 1e15) ||
+            !edit_number("quantity", p.qty, 0, 1e15) || !edit_number("tax %", p.tax, 0, 100) ||
+            !edit_number("discount %", p.discount, 0, 100))
+            return cancelled();
         std::string err = validate_product(p);
         if (!err.empty()) { out_ << "Error: " << err << " Nothing saved.\n"; return; }
         products[idx] = p;

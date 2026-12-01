@@ -666,4 +666,33 @@ TEST_CASE("checkout: selling the last fractional unit leaves exactly zero") {
     CHECK_CONTAINS(d.read(PRODUCT_FILE), ",80,0,0,0");
 }
 
+TEST_CASE("app: view details, edit cancel, confirmed delete and password change") {
+    TempDir d;
+    Store s(d.str());
+    s.save_products({make_product(1, "Soap", 100, 3, 13, 10, 60), make_product(2, "Rice", 80, 50)});
+    set_admin_password(s, "password1");
+    std::string out = run_script(d, {
+        "2", "password1",
+        "2", "1", "",                       // view details
+        "4", "1", "New name", "back",       // edit cancelled at the date prompt
+        "4", "2", "", "", "", "back",       // edit cancelled at a number prompt
+        "5", "2", "y",                      // confirmed delete
+        "8", "newpassword9", "newpassword9",
+        "0",
+        "2", "password1", "newpassword9",   // old password fails, new one works
+        "0", "exit"});
+    CHECK_CONTAINS(out, "Name: Soap");
+    CHECK_CONTAINS(out, "Qty: 3 (LOW STOCK)");
+    CHECK_CONTAINS(out, "Selling Price: 101.70");
+    CHECK_CONTAINS(out, "Edit cancelled. Nothing saved.");
+    CHECK_CONTAINS(out, "Product deleted!");
+    CHECK_CONTAINS(out, "Admin password has been changed successfully");
+    CHECK_CONTAINS(out, "Incorrect password. Attempts left: 2");
+    auto products = s.load_products();
+    CHECK_EQ(products.size(), size_t(1));
+    CHECK_EQ(products[0].name, std::string("Soap"));
+    CHECK(verify_admin_password(s, "newpassword9"));
+    CHECK(!verify_admin_password(s, "password1"));
+}
+
 int main(int argc, char** argv) { return th::run_all(argc > 1 ? argv[1] : ""); }

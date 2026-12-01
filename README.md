@@ -233,7 +233,7 @@ cmake -B build && cmake --build build
 ctest --test-dir build --output-on-failure
 ```
 
-- **`sahuji_tests`** (`tests/test_main.cpp`): 45 tests using a small built-in harness, so there is nothing extra to install. They cover pricing and rounding, strict number parsing, CSV quoting, save/load round-trips, loading files from older versions, unique customer IDs, cart limits, checkout and stock deduction (including rollback when a save fails), keeping damaged lines, receipts, sales reports, low stock, and password hashing (including records written by the previous release). They also run whole scripted sessions through the menus: admin setup, product edits with bad input, shopping, checkout, reports, and running out of input.
+- **`sahuji_tests`** (`tests/test_main.cpp`): 46 tests using a small built-in harness, so there is nothing extra to install. They cover pricing and rounding, strict number parsing, CSV quoting, save/load round-trips, loading files from older versions, unique customer IDs, cart limits, checkout and stock deduction (including rollback when a save fails), keeping damaged lines, receipts, sales reports, low stock, and password hashing (including records written by the previous release). They also run whole scripted sessions through the menus: admin setup, product edits with bad input, shopping, checkout, reports, and running out of input.
 - **`cli_smoke`** (`tests/cli_smoke.sh`, Linux/macOS): pipes a real session into the compiled binary and checks the receipt, the files it writes, and that it exits when input ends.
 
 To run a single group: `./build/sahuji_tests checkout`.
