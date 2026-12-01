@@ -174,10 +174,10 @@ inline std::string csv_join(const std::vector<std::string>& fields) {
     return out;
 }
 
-// Full precision for numbers on disk (avoids the 6-significant-digit default).
+// 15 significant digits on disk: exact for any amount typed with up to 15 digits.
 inline std::string num(double v) {
     std::ostringstream oss;
-    oss << std::setprecision(10) << v;
+    oss << std::setprecision(15) << v;
     return oss.str();
 }
 
@@ -261,76 +261,64 @@ public:
         return (std::filesystem::path(dir_) / file).string();
     }
 
-    // --- products: id,name,mfg_date,cost_price,mrp,qty,tax,discount
-    std::vector<Product> load_products() const {
-        std::vector<Product> v;
-        for (const auto& f : read_rows(PRODUCT_FILE)) {
-            if (f.size() != 8) continue;
-            Product p;
-            if (parse_int(f[0], p.id) && parse_double(f[3], p.cost_price) && parse_double(f[4], p.mrp) &&
-                parse_double(f[5], p.qty) && parse_double(f[6], p.tax) && parse_double(f[7], p.discount)) {
-                p.name = f[1];
-                p.mfg_date = f[2];
-                v.push_back(p);
-            }
-        }
-        return v;
+    // --- row parsers (shared by load and save; save keeps rows they reject)
+    // products: id,name,mfg_date,cost_price,mrp,qty,tax,discount
+    static bool parse_product_row(const std::vector<std::string>& f, Product& p) {
+        if (f.size() != 8) return false;
+        if (!(parse_int(f[0], p.id) && parse_double(f[3], p.cost_price) && parse_double(f[4], p.mrp) &&
+              parse_double(f[5], p.qty) && parse_double(f[6], p.tax) && parse_double(f[7], p.discount)))
+            return false;
+        p.name = f[1];
+        p.mfg_date = f[2];
+        return true;
     }
+    // customers: name,citizenship,age,id
+    static bool parse_customer_row(const std::vector<std::string>& f, Customer& c) {
+        if (f.size() != 4 || !parse_int(f[2], c.age) || !parse_int(f[3], c.id)) return false;
+        c.name = f[0];
+        c.citizenship = f[1];
+        return true;
+    }
+    // bills, current: bill_no,timestamp,customer_id,customer_name,product_id,product_name,unit_price,qty,line_total,tax
+    //        legacy : customer_id,customer_name,product_name,product_id,price,qty,total
+    static bool parse_bill_row(const std::vector<std::string>& f, BillLine& b) {
+        if (f.size() == 10) {
+            if (!(parse_int(f[0], b.bill_no) && b.bill_no > 0 && parse_int(f[2], b.customer_id) &&
+                  parse_int(f[4], b.product_id) && parse_double(f[6], b.unit_price) && parse_double(f[7], b.qty) &&
+                  parse_double(f[8], b.line_total) && parse_double(f[9], b.tax_amount)))
+                return false;
+            b.timestamp = f[1];
+            b.customer_name = f[3];
+            b.product_name = f[5];
+            return true;
+        }
+        if (f.size() == 7) {
+            if (!(parse_int(f[0], b.customer_id) && parse_int(f[3], b.product_id) && parse_double(f[4], b.unit_price) &&
+                  parse_double(f[5], b.qty) && parse_double(f[6], b.line_total)))
+                return false;
+            b.bill_no = 0;
+            b.customer_name = f[1];
+            b.product_name = f[2];
+            return true;
+        }
+        return false;
+    }
+
+    std::vector<Product> load_products() const { return load<Product>(PRODUCT_FILE, parse_product_row); }
+    std::vector<Customer> load_customers() const { return load<Customer>(CUSTOMER_FILE, parse_customer_row); }
+    std::vector<BillLine> load_bills() const { return load<BillLine>(BILL_FILE, parse_bill_row); }
+
     bool save_products(const std::vector<Product>& v) const {
         std::vector<std::vector<std::string>> rows;
         for (const auto& p : v)
             rows.push_back({std::to_string(p.id), p.name, p.mfg_date, num(p.cost_price), num(p.mrp), num(p.qty),
                             num(p.tax), num(p.discount)});
-        return write_rows(PRODUCT_FILE, rows);
-    }
-
-    // --- customers: name,citizenship,age,id
-    std::vector<Customer> load_customers() const {
-        std::vector<Customer> v;
-        for (const auto& f : read_rows(CUSTOMER_FILE)) {
-            if (f.size() != 4) continue;
-            Customer c;
-            if (parse_int(f[2], c.age) && parse_int(f[3], c.id)) {
-                c.name = f[0];
-                c.citizenship = f[1];
-                v.push_back(c);
-            }
-        }
-        return v;
+        return write_rows<Product>(PRODUCT_FILE, rows, parse_product_row);
     }
     bool save_customers(const std::vector<Customer>& v) const {
         std::vector<std::vector<std::string>> rows;
         for (const auto& c : v) rows.push_back({c.name, c.citizenship, std::to_string(c.age), std::to_string(c.id)});
-        return write_rows(CUSTOMER_FILE, rows);
-    }
-
-    // --- bills
-    // current: bill_no,timestamp,customer_id,customer_name,product_id,product_name,unit_price,qty,line_total,tax
-    // legacy : customer_id,customer_name,product_name,product_id,price,qty,total
-    std::vector<BillLine> load_bills() const {
-        std::vector<BillLine> v;
-        for (const auto& f : read_rows(BILL_FILE)) {
-            BillLine b;
-            if (f.size() == 10) {
-                if (parse_int(f[0], b.bill_no) && parse_int(f[2], b.customer_id) && parse_int(f[4], b.product_id) &&
-                    parse_double(f[6], b.unit_price) && parse_double(f[7], b.qty) &&
-                    parse_double(f[8], b.line_total) && parse_double(f[9], b.tax_amount)) {
-                    b.timestamp = f[1];
-                    b.customer_name = f[3];
-                    b.product_name = f[5];
-                    v.push_back(b);
-                }
-            } else if (f.size() == 7) {
-                if (parse_int(f[0], b.customer_id) && parse_int(f[3], b.product_id) &&
-                    parse_double(f[4], b.unit_price) && parse_double(f[5], b.qty) && parse_double(f[6], b.line_total)) {
-                    b.bill_no = 0;
-                    b.customer_name = f[1];
-                    b.product_name = f[2];
-                    v.push_back(b);
-                }
-            }
-        }
-        return v;
+        return write_rows<Customer>(CUSTOMER_FILE, rows, parse_customer_row);
     }
     bool save_bills(const std::vector<BillLine>& v) const {
         std::vector<std::vector<std::string>> rows;
@@ -344,40 +332,88 @@ public:
                                 num(b.qty), num(b.line_total), num(b.tax_amount)});
             }
         }
-        return write_rows(BILL_FILE, rows);
+        return write_rows<BillLine>(BILL_FILE, rows, parse_bill_row);
+    }
+
+    // Lines in a data file that could not be parsed (they are kept on save, never deleted).
+    std::size_t unreadable_lines(const std::string& file) const {
+        std::size_t n = 0;
+        std::ifstream f(path(file));
+        std::string line;
+        while (std::getline(f, line)) {
+            if (trim(line).empty()) continue;
+            Product p; Customer c; BillLine b;
+            auto fields = csv_split(line);
+            bool ok = file == PRODUCT_FILE ? parse_product_row(fields, p)
+                    : file == CUSTOMER_FILE ? parse_customer_row(fields, c)
+                    : parse_bill_row(fields, b);
+            if (!ok) ++n;
+        }
+        return n;
     }
 
 private:
     std::string dir_;
 
-    std::vector<std::vector<std::string>> read_rows(const std::string& file) const {
-        std::vector<std::vector<std::string>> rows;
+    template <typename T, typename Parser>
+    std::vector<T> load(const std::string& file, Parser parse) const {
+        std::vector<T> v;
         std::ifstream f(path(file));
         std::string line;
         while (std::getline(f, line)) {
             if (trim(line).empty()) continue;
-            rows.push_back(csv_split(line));
+            T item;
+            if (parse(csv_split(line), item)) v.push_back(item);
         }
-        return rows;
+        return v;
     }
 
-    // Write to a temp file then rename, so a crash never leaves a half-written file.
-    bool write_rows(const std::string& file, const std::vector<std::vector<std::string>>& rows) const {
+    // Rewrites a data file. Lines the parser rejects (damaged or hand-edited) are
+    // carried over verbatim at the end so a save never silently deletes them.
+    // If the file exists but cannot be read, nothing is written.
+    template <typename T, typename Parser>
+    bool write_rows(const std::string& file, const std::vector<std::vector<std::string>>& rows, Parser parse) const {
         std::string target = path(file);
+        std::vector<std::string> kept;
+        if (std::filesystem::exists(target)) {
+            std::ifstream in(target);
+            if (!in) return false;
+            std::string line;
+            while (std::getline(in, line)) {
+                if (!line.empty() && line.back() == '\r') line.pop_back();
+                if (trim(line).empty()) continue;
+                T item;
+                if (!parse(csv_split(line), item)) kept.push_back(line);
+            }
+            if (in.bad()) return false;
+        }
+        std::string content;
+        for (const auto& r : rows) content += csv_join(r) + '\n';
+        for (const auto& l : kept) content += l + '\n';
+        return atomic_write(target, content);
+    }
+
+public:
+    // Write to "<path>.tmp" then rename over the target, so an interrupted save
+    // never leaves a truncated file. On failure the target is left untouched.
+    static bool atomic_write(const std::string& target, const std::string& content) {
         std::string tmp = target + ".tmp";
         {
-            std::ofstream f(tmp, std::ios::trunc);
+            std::ofstream f(tmp, std::ios::binary | std::ios::trunc);
             if (!f) return false;
-            for (const auto& r : rows) f << csv_join(r) << '\n';
+            f << content;
             f.flush();
-            if (!f) return false;
+            if (!f) {
+                f.close();
+                std::remove(tmp.c_str());
+                return false;
+            }
         }
         std::error_code ec;
         std::filesystem::rename(tmp, target, ec);
-        if (ec) {  // e.g. Windows when target is locked: fall back to copy
-            std::filesystem::copy_file(tmp, target, std::filesystem::copy_options::overwrite_existing, ec);
-            std::filesystem::remove(tmp);
-            return !ec;
+        if (ec) {
+            std::filesystem::remove(tmp, ec);
+            return false;
         }
         return true;
     }
@@ -528,8 +564,17 @@ inline CheckoutResult checkout(const Store& store, const Cart& cart, int custome
         r.lines.push_back(b);
     }
     bills.insert(bills.end(), r.lines.begin(), r.lines.end());
-    if (!store.save_products(products) || !store.save_bills(bills)) {
-        r.error = "Could not save data files.";
+    // Record the bill first: if that fails nothing has changed. If the stock
+    // update then fails, remove the bill again so the sale is all-or-nothing.
+    if (!store.save_bills(bills)) {
+        r.error = "Could not save bills file. Nothing was charged.";
+        r.lines.clear();
+        return r;
+    }
+    if (!store.save_products(products)) {
+        bills.resize(bills.size() - r.lines.size());
+        store.save_bills(bills);
+        r.error = "Could not update stock. The sale was cancelled.";
         r.lines.clear();
         return r;
     }
@@ -589,19 +634,23 @@ inline std::string format_receipt(const std::vector<BillLine>& lines, double ten
     return o.str();
 }
 
-// Writes receipts/bill-000123.txt in the data dir. Returns the path ("" on failure).
+// Path of receipts/bill-000123.txt in the data dir.
+inline std::string receipt_path(const Store& store, int bill_no) {
+    std::ostringstream name;
+    name << "bill-" << std::setw(6) << std::setfill('0') << bill_no << ".txt";
+    return (std::filesystem::path(store.dir()) / RECEIPT_DIR / name.str()).string();
+}
+
+// Writes the receipt file for a bill. Returns the path ("" on failure).
 inline std::string save_receipt(const Store& store, const std::vector<BillLine>& lines, double tendered = -1) {
     if (lines.empty()) return "";
     std::error_code ec;
-    std::filesystem::path dir = std::filesystem::path(store.dir()) / RECEIPT_DIR;
-    std::filesystem::create_directories(dir, ec);
-    std::ostringstream name;
-    name << "bill-" << std::setw(6) << std::setfill('0') << lines.front().bill_no << ".txt";
-    std::filesystem::path p = dir / name.str();
+    std::filesystem::create_directories(std::filesystem::path(store.dir()) / RECEIPT_DIR, ec);
+    std::string p = receipt_path(store, lines.front().bill_no);
     std::ofstream f(p, std::ios::trunc);
     if (!f) return "";
     f << format_receipt(lines, tendered);
-    return f ? p.string() : "";
+    return f ? p : "";
 }
 
 // Group bill lines into bills, in file order. Legacy (bill_no 0) lines are each their own bill.
@@ -658,7 +707,7 @@ struct SalesReport {
 // Legacy lines have no timestamp and are only included in all-time reports.
 inline SalesReport sales_report(const std::vector<BillLine>& lines, const std::string& date_prefix = "") {
     SalesReport r;
-    std::map<int, ProductSales> prod;
+    std::map<std::pair<int, std::string>, ProductSales> prod;  // keyed by ID + name: IDs can be reused
     std::map<int, CustomerSpend> cust;
     for (const auto& bill : group_bills(lines)) {
         const BillLine& h = bill.front();
@@ -670,7 +719,7 @@ inline SalesReport sales_report(const std::vector<BillLine>& lines, const std::s
             r.revenue += l.line_total;
             r.tax += l.tax_amount;
             bt += l.line_total;
-            auto& ps = prod[l.product_id];
+            auto& ps = prod[{l.product_id, l.product_name}];
             ps.product_id = l.product_id;
             ps.name = l.product_name;
             ps.qty += l.qty;
@@ -760,6 +809,12 @@ inline bool has_admin_password(const Store& store) {
     return load_admin_password_record(store, s, h);
 }
 
+// adminpwd.dat exists but is not a valid record (damaged, or unreadable).
+// First-time setup must not run then, or anyone could replace the password.
+inline bool admin_password_record_damaged(const Store& store) {
+    return std::filesystem::exists(store.path(ADMIN_PWD_FILE)) && !has_admin_password(store);
+}
+
 inline bool legacy_password_file_exists(const Store& store) {
     return std::filesystem::exists(store.path(LEGACY_PWD_FILE));
 }
@@ -774,11 +829,9 @@ inline bool set_admin_password(const Store& store, const std::string& pwd) {
     if (pwd.size() < ADMIN_MIN_PWD_LEN) return false;
     std::string salt_hex = random_salt_hex();
     if (salt_hex.empty()) return false;
-    std::ofstream out(store.path(ADMIN_PWD_FILE), std::ios::trunc);
-    if (!out) return false;
-    out << salt_hex << ':' << salted_password_hash(salt_hex, pwd) << '\n';
-    out.close();
-    if (out.fail()) return false;
+    // Written to a temp file first, so a failed write keeps the old password.
+    if (!Store::atomic_write(store.path(ADMIN_PWD_FILE), salt_hex + ':' + salted_password_hash(salt_hex, pwd) + '\n'))
+        return false;
     std::remove(store.path(LEGACY_PWD_FILE).c_str());  // migration: drop the old plaintext file
     return true;
 }

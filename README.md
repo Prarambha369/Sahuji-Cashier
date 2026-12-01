@@ -37,7 +37,7 @@
 | **Customers** | 4-digit customer IDs that are never reused; registering an existing citizenship number shows the ID it already has; spend per customer and a **top customer** (for the gift hamper) |
 | **Input checks** | Numbers are parsed strictly, percentages must be 0–100, negative or zero quantities are refused, and you can type `back` at any prompt |
 | **Admin security** | No default password: you create one on first run, and it is stored only as a salted SHA-256 hash |
-| **Safe storage** | Each file is written to a temp file and then renamed over the old one; commas in names are quoted; files from older versions still load |
+| **Safe storage** | Each file is written to a temp file and then renamed over the old one. A sale saves completely or not at all. Damaged lines are kept in the file and flagged when you log in as admin, never deleted. Commas in names are quoted, and files from older versions still load |
 
 ### Screenshots
 
@@ -192,7 +192,7 @@ The first time you open it, you create an admin password (at least 8 characters,
 | 9 | Sales Report | Choose all time, `today`, `YYYY-MM` or `YYYY-MM-DD` |
 | 10 | Low-Stock Alerts | Products with 5 or fewer units, lowest first |
 | 11 | Customers & Top Customer | Bills and spend per customer, plus the top spender |
-| 12 | Reprint / Export Receipt | Shows bill N again and re-saves its receipt file |
+| 12 | Reprint / Export Receipt | Shows the receipt saved at checkout (with cash and change), or rebuilds it if the file is gone |
 | 0 | Back to Main Menu | |
 
 ### 3. User (shop & checkout)
@@ -222,6 +222,8 @@ SAHUJI_DATA_DIR=~/shop-data ./sahuji
 
 All of these are CSV files you can open in a spreadsheet. Data from earlier versions keeps working: old `products.dat` and `customers.dat` load as they are, and old 7-column bill rows are shown as "legacy" bills and kept unchanged.
 
+The app is built for **one register per data folder**. Don't run two copies on the same data folder at the same time, or both may hand out the same bill number.
+
 ---
 
 ## Tests
@@ -231,7 +233,7 @@ cmake -B build && cmake --build build
 ctest --test-dir build --output-on-failure
 ```
 
-- **`sahuji_tests`** (`tests/test_main.cpp`): 35 tests using a small built-in harness, so there is nothing extra to install. They cover pricing and rounding, strict number parsing, CSV quoting, save/load round-trips, loading files from older versions, unique customer IDs, cart limits, checkout and stock deduction, receipts, sales reports, low stock, and password hashing (including records written by the previous release). They also run whole scripted sessions through the menus: admin setup, product edits with bad input, shopping, checkout, reports, and running out of input.
+- **`sahuji_tests`** (`tests/test_main.cpp`): 42 tests using a small built-in harness, so there is nothing extra to install. They cover pricing and rounding, strict number parsing, CSV quoting, save/load round-trips, loading files from older versions, unique customer IDs, cart limits, checkout and stock deduction (including rollback when a save fails), keeping damaged lines, receipts, sales reports, low stock, and password hashing (including records written by the previous release). They also run whole scripted sessions through the menus: admin setup, product edits with bad input, shopping, checkout, reports, and running out of input.
 - **`cli_smoke`** (`tests/cli_smoke.sh`, Linux/macOS): pipes a real session into the compiled binary and checks the receipt, the files it writes, and that it exits when input ends.
 
 To run a single group: `./build/sahuji_tests checkout`.
@@ -274,7 +276,8 @@ See [SECURITY.md](SECURITY.md) for details and limits.
 
 - **`openssl/sha.h: No such file or directory`**: install the OpenSSL headers (`libssl-dev`, `openssl-devel` or `openssl@3`; see [Quick start](#quick-start)).
 - **Forgot the admin password?** Delete `adminpwd.dat` and open Admin again to create a new one. Products, customers and bills are not affected.
-- **A line in a `.dat` file is damaged:** the app skips lines it cannot read, so fix or delete that line and nothing else is lost.
+- **"N line(s) that could not be read" at admin login:** a line in that `.dat` file is damaged or was edited by hand. The app ignores it but keeps it in the file. Fix or delete that line.
+- **"adminpwd.dat is damaged or unreadable":** the app will not let anyone set a new password over a damaged file. Restore it from a backup, or delete it to set a new password.
 - **Where are my receipts?** In `receipts/` next to the data files, or under `$SAHUJI_DATA_DIR`.
 
 ---
@@ -286,7 +289,7 @@ See [SECURITY.md](SECURITY.md) for details and limits.
 - [ ] Returns and refunds that put stock back
 - [ ] Barcode / product-name search at checkout
 - [ ] Configurable shop name, address and PAN/VAT number on receipts
-- [ ] Optional SQLite storage for larger shops
+- [ ] Optional SQLite storage for larger shops (and safe use by several registers at once)
 - [ ] Loyalty points based on customer spend
 
 Ideas and pull requests are welcome.

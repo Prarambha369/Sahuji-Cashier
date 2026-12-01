@@ -533,8 +533,13 @@ TEST_CASE("app: register customer, shop with a cart, pay and get a receipt") {
     CHECK_CONTAINS(out, "Revenue     : 421.70");
     CHECK_CONTAINS(out, "OUT");
     CHECK_CONTAINS(out, "Top customer (gift hamper): Ram Bahadur");
-    CHECK_CONTAINS(out, "Receipt saved to");
+    CHECK_CONTAINS(out, "(Saved receipt: ");  // reprint shows the checkout receipt...
     CHECK_CONTAINS(out, "Bill not found.");
+    CHECK_CONTAINS(d.read(RECEIPT_DIR + "/bill-000001.txt"), "Change");  // ...and does not overwrite it
+
+    fs::remove(d.path / RECEIPT_DIR / "bill-000001.txt");
+    out = run_script(d, {"2", "password1", "12", "1", "", "0", "exit"});
+    CHECK_CONTAINS(out, "Receipt saved to");  // regenerated when the file is gone
 }
 
 TEST_CASE("app: guest checkout and abandoning a cart") {
@@ -549,6 +554,81 @@ TEST_CASE("app: guest checkout and abandoning a cart") {
     out = run_script(d, {"3", "n", "5", "1", "back", "y", "exit"});
     CHECK_NEAR(s.load_products()[0].qty, 97);  // abandoned cart does not touch stock
     CHECK_EQ(s.load_bills().size(), size_t(1));
+}
+
+// ============================================================ data safety
+TEST_CASE("store: damaged lines are kept when the file is saved again") {
+    TempDir d;
+    d.write(PRODUCT_FILE, "1,Soap,01-01-25,10,20,50,13,5\n2,Broken,row\n");
+    Store s(d.str());
+    CHECK_EQ(s.unreadable_lines(PRODUCT_FILE), size_t(1));
+    auto v = s.load_products();
+    CHECK_EQ(v.size(), size_t(1));
+    v[0].qty = 49;
+    CHECK(s.save_products(v));
+    CHECK_EQ(d.read(PRODUCT_FILE), std::string("1,Soap,01-01-25,10,20,49,13,5\n2,Broken,row\n"));
+}
+
+TEST_CASE("store: large stock and amounts survive a save") {
+    TempDir d;
+    Store s(d.str());
+    s.save_products({make_product(1, "Bulk", 1234567.89, 99999999999.0)});
+    auto v = s.load_products();
+    CHECK_NEAR(v[0].qty, 99999999999.0);
+    CHECK_NEAR(v[0].mrp, 1234567.89);
+    CHECK_CONTAINS(d.read(PRODUCT_FILE), ",99999999999,");
+}
+
+TEST_CASE("checkout: nothing changes when the bills file cannot be written") {
+    TempDir d;
+    Store s(d.str());
+    s.save_products({make_product(1, "Soap", 10, 5)});
+    fs::create_directories(d.path / (BILL_FILE + ".tmp"));  // blocks the temp file
+    Cart c;
+    c.add(s.load_products()[0], 2);
+    auto r = checkout(s, c, GUEST_ID, "Guest");
+    CHECK(!r.ok);
+    CHECK_NEAR(s.load_products()[0].qty, 5);
+    CHECK(s.load_bills().empty());
+}
+
+TEST_CASE("checkout: bill is rolled back when the stock update fails") {
+    TempDir d;
+    Store s(d.str());
+    s.save_products({make_product(1, "Soap", 10, 5)});
+    Cart c;
+    c.add(s.load_products()[0], 2);
+    fs::create_directories(d.path / (PRODUCT_FILE + ".tmp"));
+    auto r = checkout(s, c, GUEST_ID, "Guest");
+    CHECK(!r.ok);
+    CHECK(s.load_bills().empty());
+    fs::remove_all(d.path / (PRODUCT_FILE + ".tmp"));
+    CHECK_NEAR(s.load_products()[0].qty, 5);
+}
+
+TEST_CASE("sales report: a reused product ID does not merge two products") {
+    std::vector<BillLine> v = {line(1, "2026-12-01 09:00:00", GUEST_ID, "Guest", 1, "Tea", 1, 50),
+                               line(2, "2026-12-01 10:00:00", GUEST_ID, "Guest", 1, "Soap", 1, 20)};
+    SalesReport r = sales_report(v);
+    CHECK_EQ(r.by_product.size(), size_t(2));
+    CHECK_EQ(r.by_product[0].name, std::string("Tea"));
+}
+
+TEST_CASE("app: a damaged password file blocks first-time setup") {
+    TempDir d;
+    d.write(ADMIN_PWD_FILE, "garbage\n");
+    std::string out = run_script(d, {"2", "newpassword", "newpassword", "exit"});
+    CHECK_CONTAINS(out, "is damaged or unreadable");
+    CHECK(out.find("First-time setup") == std::string::npos);
+    CHECK_EQ(d.read(ADMIN_PWD_FILE), std::string("garbage\n"));
+}
+
+TEST_CASE("app: admin login warns about unreadable data lines") {
+    TempDir d;
+    d.write(CUSTOMER_FILE, "Ram,1,30,4821\nnot a customer\n");
+    set_admin_password(Store(d.str()), "password1");
+    std::string out = run_script(d, {"2", "password1", "0", "exit"});
+    CHECK_CONTAINS(out, "customers.dat has 1 line(s) that could not be read");
 }
 
 int main(int argc, char** argv) { return th::run_all(argc > 1 ? argv[1] : ""); }

@@ -183,6 +183,11 @@ private:
     // First run: no password record yet, so the admin must create one.
     bool ensure_admin_password() {
         if (has_admin_password(store_)) return true;
+        if (admin_password_record_damaged(store_)) {
+            out_ << "\nError: " << store_.path(ADMIN_PWD_FILE) << " is damaged or unreadable.\n"
+                 << "Restore it from a backup, or delete it to set a new admin password.\n";
+            return false;
+        }
         if (legacy_password_file_exists(store_)) {
             out_ << "\nNote: an old plaintext password file (" << LEGACY_PWD_FILE
                  << ") was found and will no longer be used.\nPasswords are now stored only as salted hashes.\n";
@@ -204,7 +209,7 @@ private:
 
     bool admin_login() {
         if (!ensure_admin_password()) {
-            out_ << "\nAdmin access denied: no admin password has been set up.\n";
+            out_ << "\nAdmin access denied.\n";
             return false;
         }
         for (int tries = 3; tries > 0; --tries) {
@@ -218,6 +223,12 @@ private:
 
     void admin_menu() {
         if (!admin_login()) return;
+        for (const std::string& file : {PRODUCT_FILE, CUSTOMER_FILE, BILL_FILE}) {
+            std::size_t bad = store_.unreadable_lines(file);
+            if (bad > 0)
+                out_ << "\n! " << file << " has " << bad << " line(s) that could not be read. They are kept "
+                     << "in the file but ignored; please check them.\n";
+        }
         size_t low = low_stock(store_.load_products()).size();
         if (low > 0) out_ << "\n! " << low << " product(s) are low on stock. See option 10.\n";
         while (true) {
@@ -436,9 +447,18 @@ private:
         if (!ask_int("Enter bill number: ", no, 1, INT32_MAX)) return;
         auto lines = find_bill(store_.load_bills(), no);
         if (lines.empty()) { out_ << "Bill not found.\n"; return; }
-        out_ << "\n" << format_receipt(lines);
-        std::string path = save_receipt(store_, lines);
-        if (!path.empty()) out_ << "Receipt saved to " << path << "\n";
+        // Prefer the receipt saved at checkout: it also has the cash and change.
+        std::string path = receipt_path(store_, no);
+        std::ifstream saved(path);
+        if (saved) {
+            std::stringstream ss;
+            ss << saved.rdbuf();
+            out_ << "\n" << ss.str() << "(Saved receipt: " << path << ")\n";
+        } else {
+            out_ << "\n" << format_receipt(lines);
+            path = save_receipt(store_, lines);
+            if (!path.empty()) out_ << "Receipt saved to " << path << "\n";
+        }
         pause();
     }
 
