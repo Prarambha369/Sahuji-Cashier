@@ -1,150 +1,265 @@
 # Sahuji Cashier System
 
-[![Apache License 2.0](https://img.shields.io/badge/License-Apache%202.0-red.svg)](https://www.apache.org/licenses/LICENSE-2.0)
-[![GitHub Stars](https://img.shields.io/github/stars/Prarambha369/-SAHUJI-CASHIER.svg?style=social)](https://github.com/Prarambha369/-SAHUJI-CASHIER)
-[![HackaTime](https://hackatime-badge.hackclub.com/U0894AG5K1C/-SAHUJI-CASHIER)](https://hackatime.hackclub.com/U0894AG5K1C)
+[![CI](https://github.com/Prarambha369/Sahuji-Cashier/actions/workflows/ci.yml/badge.svg)](https://github.com/Prarambha369/Sahuji-Cashier/actions/workflows/ci.yml)
+[![Apache License 2.0](https://img.shields.io/badge/License-Apache%202.0-red.svg)](LICENSE)
+[![GitHub Stars](https://img.shields.io/github/stars/Prarambha369/Sahuji-Cashier.svg?style=social)](https://github.com/Prarambha369/Sahuji-Cashier)
+
+**SAHUJI** is a small point-of-sale app for corner shops that runs in a terminal. It handles stock, customer IDs, multi-item bills with cash and change, printable receipts and daily sales reports. It is plain C++17 with one dependency (OpenSSL, for password hashing), keeps its data in readable CSV files, and builds on Linux, macOS and Windows.
+
 ---
 
-## 📋 Table of Contents
-- [Overview](#overview)
+## Contents
 - [Features](#features)
-- [Step-by-Step Usage Guide](#step-by-step-usage-guide)
-- [Admin Functions](#admin-functions)
-- [User Functions](#user-functions)
-- [Changing Admin Password](#changing-admin-password)
+- [Quick start](#quick-start)
+- [Using the app](#using-the-app)
+- [Data files](#data-files)
+- [Tests](#tests)
+- [Project structure](#project-structure)
 - [Security](#security)
-- [Data Storage Update (2025)](#data-storage-update-2025)
 - [Troubleshooting](#troubleshooting)
-- [Screenshots and Videos](#screenshots-and-videos)
-- [Contribution Guidelines](#contribution-guidelines)
+- [Roadmap](#roadmap)
+- [Contributing](#contributing)
 - [License](#license)
 
 ---
 
-## 🛒 Overview
-**SAHUJI** is a console-based C++ application designed for small businesses to manage cashier operations. It helps you handle inventory, generate bills, manage customer data, and process credit cards, all from a simple terminal interface.
+## Features
+
+| Area | What you get |
+| --- | --- |
+| **Checkout** | Cart with several items per bill, remove items before paying, cash received and change, stock checked before anything is saved |
+| **Receipts** | Printed on screen and saved as `receipts/bill-000001.txt`; any old bill can be reprinted from the admin menu |
+| **Inventory** | Add, view, edit, delete (with confirmation) and refill products; product IDs must be unique |
+| **Pricing** | MRP + tax %, then discount %, rounded to 2 decimals; the tax portion is shown on every receipt |
+| **Low-stock alerts** | Items with 5 or fewer units are marked `LOW`/`OUT`, and you get a warning when you log in as admin |
+| **Sales report** | Bills, units, revenue, tax and average bill for all time, today, a month (`2026-12`) or a day (`2026-12-01`), plus the top 10 products |
+| **Customers** | 4-digit customer IDs that are never reused; registering an existing citizenship number shows the ID it already has; spend per customer and a **top customer** (for the gift hamper) |
+| **Input checks** | Numbers are parsed strictly, percentages must be 0–100, negative or zero quantities are refused, and you can type `back` at any prompt |
+| **Admin security** | No default password: you create one on first run, and it is stored only as a salted SHA-256 hash |
+| **Safe storage** | Each file is written to a temp file and then renamed over the old one. A sale saves completely or not at all. Damaged lines are kept in the file and flagged when you log in as admin, never deleted. Commas in names are quoted, and files from older versions still load |
+
+### Demo
+
+![SAHUJI Cashier walkthrough: add products, edit a product, register a customer, sell through the cart, reports and the saved receipt](docs/demo.gif)
+
+🎬 **[Full walkthrough video (MP4)](https://github.com/Prarambha369/Sahuji-Cashier/releases/download/v2.0.0/sahuji-demo-v2.0.0.mp4)**: launch, add products, edit a product, sell via the cart, print the receipt, run reports and exit. The video is recorded by a script, [`docs/demo.tape`](docs/demo.tape); see [Re-recording the demo](#re-recording-the-demo).
+
+Previous demo: [video of an earlier version](https://hc-cdn.hel1.your-objectstorage.com/s/v3/36e0dd2a5c46fef6a8141f9dc83062cd44e5cfa5_sahuji_app_run.mp4)
+
+### Screenshots
+
+All screenshots are taken from the current build by the same script.
+
+| | |
+|---|---|
+| **Main menu**<br>![Main menu](docs/screenshots/01-main-menu.png) | **Cart checkout and receipt**<br>![Cart checkout with cash, change and the printed receipt](docs/screenshots/02-checkout-receipt.png) |
+| **Saved receipt file**<br>![receipts/bill-000001.txt written at checkout](docs/screenshots/03-saved-receipt.png) | **Sales report**<br>![Sales report with revenue, tax and top products](docs/screenshots/04-sales-report.png) |
+| **Admin: edit product**<br>![Editing a product, blank keeps a value](docs/screenshots/05-edit-product.png) | **Low-stock alerts**<br>![Low-stock report](docs/screenshots/06-low-stock.png) |
+| **Customers and top customer**<br>![Customer list with spend and the top customer](docs/screenshots/07-customers.png) | |
 
 ---
 
-## ✨ Features
-- **Product Management:** Add, edit, delete, and view products with details like price, quantity, tax, and discount.
-- **Inventory Tracking:** Monitor stock levels and get alerts for low inventory.
-- **Billing System:** Generate and view bills for purchases.
-- **Customer Management:** Register customers, generate unique customer IDs, and track their purchases and points.
-- **Admin Security:** Password-protected admin area with the ability to change the password.
-- **Reports:** View product and billing reports.
-- **Gift Hamper:** Identify and display the top customer of the year.
-- **Cross-Platform:** Works on both Linux and Windows.
+## Quick start
 
----
+You need a C++17 compiler and the OpenSSL development headers.
 
-## 🚀 Step-by-Step Usage Guide
+### Linux
 
-### 1. **Installation**
-#### Linux
 ```sh
-sudo apt install g++ libssl-dev      # Install g++ and OpenSSL headers if not already installed
-g++ -std=c++17 sahuji.cpp -o sahuji -lcrypto   # Compile the program (recompile after code changes)
-./sahuji                            # Run the program
+# Debian / Ubuntu
+sudo apt install g++ libssl-dev
+# Fedora: sudo dnf install gcc-c++ openssl-devel
+# Arch:   sudo pacman -S gcc openssl
+
+g++ -std=c++17 sahuji.cpp -o sahuji -lcrypto
+./sahuji
 ```
-#### Windows
-- Install a C++ compiler like MinGW and OpenSSL (e.g. Win32/Win64 OpenSSL) so its headers and `libcrypto` are available.
-- Compile with: `g++ -std=c++17 sahuji.cpp -o sahuji -lcrypto`
-- Run: `./sahuji` or `sahuji.exe` depending on your setup.
 
-### 2. **Main Menu Navigation**
-When you start the program, you'll see a menu with the following options:
+### macOS
 
-1. **VIEW/GENERATE CUSTOMER ID**
-2. **ADMIN**
-3. **USER**
-4. **EXIT**
+```sh
+brew install openssl@3
+clang++ -std=c++17 sahuji.cpp -o sahuji -I"$(brew --prefix openssl@3)/include" -L"$(brew --prefix openssl@3)/lib" -lcrypto
+./sahuji
+```
 
-Use the number keys to select an option and follow the on-screen prompts.
+### Windows (MSYS2)
 
----
+Install [MSYS2](https://www.msys2.org/), open the **UCRT64** shell, then:
 
-## 🔐 Admin Functions
-Select **ADMIN** from the main menu to use admin features.
+```sh
+pacman -S mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-openssl
+g++ -std=c++17 sahuji.cpp -o sahuji.exe -lcrypto
+./sahuji.exe
+```
 
-- **First run:** you are prompted to create an admin password (minimum 8
-  characters, with confirmation). This is required before you can use the
-  admin menu — there is no default password.
-- The password is stored only as a **salted SHA-256 hash** in `adminpwd.dat`;
-  it is never kept in plaintext (see [Security](#security)).
+### CMake (any platform, also builds the tests)
 
-**Admin Menu Options:**
-1. Add product
-2. View product details (by ID)
-3. View all products
-4. Edit product
-5. Delete product
-6. Refill product stock
-7. View bills
-8. Change Admin Password
-9. Back to Main Menu
+```sh
+cmake -B build
+cmake --build build
+ctest --test-dir build --output-on-failure
+./build/sahuji
+```
+
+CI builds and tests every one of these on Ubuntu (GCC and Clang), macOS and Windows.
 
 ---
 
-## 👤 User Functions
-Select **USER** from the main menu to:
-- View available products
-- Purchase products (with or without a customer ID)
-- Generate bills
+## Using the app
+
+The main menu has four options. At any prompt, type `back` (or `menu` / `exit`) to cancel.
+
+### 1. Customer ID
+Enter a citizenship number. If it is new, you are asked for a name and age, and a unique 4-digit customer ID is created. If it is already registered, the existing ID is shown, so nobody ends up with two IDs.
+
+### 2. Admin
+The first time you open it, you create an admin password (at least 8 characters, entered twice). After that you log in with it; three wrong attempts send you back to the main menu.
+
+| # | Option | Notes |
+|---|---|---|
+| 1 | Add Product | ID, name, mfg date, cost price, MRP, quantity, tax %, discount %. Duplicate IDs are refused |
+| 2 | View Product Details | Full record including selling price and a low-stock flag |
+| 3 | View All Products | Table with `LOW` / `OUT` markers |
+| 4 | Edit Product | Press Enter on a field to keep it; an invalid number asks again |
+| 5 | Delete Product | Asks for confirmation first |
+| 6 | Refill Product Stock | Adds to the current quantity |
+| 7 | View Bills | Every bill with its number, date, customer and line items |
+| 8 | Change Admin Password | Stored with a new random salt |
+| 9 | Sales Report | Choose all time, `today`, `YYYY-MM` or `YYYY-MM-DD` |
+| 10 | Low-Stock Alerts | Products with 5 or fewer units, lowest first |
+| 11 | Customers & Top Customer | Bills and spend per customer, plus the top spender |
+| 12 | Reprint / Export Receipt | Shows the receipt saved at checkout (with cash and change), or rebuilds it if the file is gone |
+| 0 | Back to Main Menu | |
+
+### 3. User (shop & checkout)
+1. Enter your customer ID, or answer `n` to shop as a guest.
+2. Type a product ID and a quantity to add it to the cart. Repeat for more items.
+3. `cart` shows the cart, and `remove` takes an item out.
+4. `checkout` asks for the cash received (press Enter for the exact amount), shows the change, deducts the stock, records the bill and saves the receipt.
+5. `back` leaves; if the cart has items, you are asked before they are discarded.
 
 ---
 
-## 🔑 Changing Admin Password
-1. Log in as Admin with the password you created on first run.
-2. In the admin menu, select **8. Change Admin Password**.
-3. Enter and confirm the new password (minimum 8 characters).
-4. The new password is re-salted and re-hashed, then required for future admin logins.
+## Data files
 
-Old versions allowed a default password of `admin` in a plaintext
-`adminpwd.txt`; that support has been removed, and any leftover plaintext file
-is ignored and deleted once a new hashed password is saved.
+Everything lives in the current directory. Set `SAHUJI_DATA_DIR` to keep it somewhere else:
 
----
+```sh
+SAHUJI_DATA_DIR=~/shop-data ./sahuji
+```
 
-## 🔒 Security
-- The admin password is stored only as `SHA-256(salt || password)` with a
-  random 16-byte OpenSSL salt, in `adminpwd.dat`. The plaintext is never
-  written to disk.
-- First-run setup forces password creation (minimum 8 characters + confirmation).
-- See [SECURITY.md](SECURITY.md) for details and hardening notes.
+| File | Contents |
+|---|---|
+| `products.dat` | `id,name,mfg_date,cost_price,mrp,qty,tax,discount` |
+| `customers.dat` | `name,citizenship,age,id` |
+| `bills.dat` | `bill_no,timestamp,customer_id,customer_name,product_id,product_name,unit_price,qty,line_total,tax` (one row per item) |
+| `adminpwd.dat` | `salt_hex:sha256_hex` (never the password itself) |
+| `receipts/bill-NNNNNN.txt` | Plain-text receipts |
 
----
+All of these are CSV files you can open in a spreadsheet. Data from earlier versions keeps working: old `products.dat` and `customers.dat` load as they are, and old 7-column bill rows are shown as "legacy" bills and kept unchanged.
 
-## ⚡ Data Storage Update (2025)
-- All data is now stored in plain text (CSV) files: `products.dat`, `customers.dat`, and `bills.dat`.
-- The admin password is an exception: `adminpwd.dat` holds only a salted SHA-256 hash, never plaintext.
-- If you previously used an old version, delete any existing `.dat` files before running the new version to avoid crashes (keep a note of your password — an old `adminpwd.txt`/default `admin` login will no longer work).
-- Data is cross-platform and human-readable.
+The app is built for **one register per data folder**. Don't run two copies on the same data folder at the same time, or both may hand out the same bill number.
 
 ---
 
-## 🐞 Troubleshooting
-- If you get a crash or see strange characters in `.dat` files, delete those files and re-add your data.
-- Always recompile (`g++ -std=c++17 sahuji.cpp -o sahuji -lcrypto`) after updating the code.
-- Forgot your admin password? Delete `adminpwd.dat` and restart the app to set a new one.
+## Tests
+
+```sh
+cmake -B build && cmake --build build
+ctest --test-dir build --output-on-failure
+```
+
+- **`sahuji_tests`** (`tests/test_main.cpp`): 46 tests using a small built-in harness, so there is nothing extra to install. They cover pricing and rounding, strict number parsing, CSV quoting, save/load round-trips, loading files from older versions, unique customer IDs, cart limits, checkout and stock deduction (including rollback when a save fails), keeping damaged lines, receipts, sales reports, low stock, and password hashing (including records written by the previous release). They also run whole scripted sessions through the menus: admin setup, product edits with bad input, shopping, checkout, reports, and running out of input.
+- **`cli_smoke`** (`tests/cli_smoke.sh`, Linux/macOS): pipes a real session into the compiled binary and checks the receipt, the files it writes, and that it exits when input ends.
+
+To run a single group: `./build/sahuji_tests checkout`.
+
+### Re-recording the demo
+
+The GIF, MP4 and screenshots come from [`docs/demo.tape`](docs/demo.tape), which uses [vhs](https://github.com/charmbracelet/vhs). vhs needs `ttyd` and `ffmpeg`. The script runs in a fresh temp folder, so your real data is never touched:
+
+```sh
+cmake -B build && cmake --build build
+vhs docs/demo.tape    # writes docs/demo.mp4 and docs/screenshots/*.png
+bash docs/make-gif.sh # turns the MP4 into docs/demo.gif for this README
+```
 
 ---
 
-## 🖼️ Screenshots and Videos
+## Project structure
 
-- [Video](https://hc-cdn.hel1.your-objectstorage.com/s/v3/36e0dd2a5c46fef6a8141f9dc83062cd44e5cfa5_sahuji_app_run.mp4)
+```text
+.
+├── sahuji.cpp            # main(): wires the app to stdin/stdout
+├── sahuji_cli.hpp        # Interactive menus (App class), driven by any istream/ostream
+├── sahuji_core.hpp       # Logic with no console I/O: pricing, CSV storage, cart/checkout,
+│                         #   receipts, reports, admin password hashing
+├── tests/
+│   ├── test_harness.hpp  # Tiny dependency-free test framework
+│   ├── test_main.cpp     # Unit + scripted end-to-end tests
+│   └── cli_smoke.sh      # Pipes a session into the real binary
+├── docs/
+│   ├── demo.tape         # Scripted walkthrough (vhs) → demo.mp4 + screenshots
+│   ├── make-gif.sh       # demo.mp4 → demo.gif (ffmpeg)
+│   ├── demo.gif
+│   └── screenshots/
+├── CMakeLists.txt
+├── .github/workflows/ci.yml
+├── SECURITY.md
+└── LICENSE
+```
+
+Because the code is header-only, `g++ sahuji.cpp -lcrypto` builds the whole app with no build system.
 
 ---
 
-## 🤝 Contribution Guidelines
-- Fork the repository.
-- Make changes and submit a pull request.
-- Ensure code is cross-platform compatible.
-- Report issues on the GitHub page if available.
+## Security
+
+- There is no default admin password; you must create one on first run.
+- The password is stored as `SHA-256(salt || password)` with a random 16-byte salt from OpenSSL. It is compared in constant time, and the plaintext is never written to disk.
+- If a plaintext `adminpwd.txt` from a very old version is still around, it is ignored and deleted as soon as a new password is saved.
+
+See [SECURITY.md](SECURITY.md) for details and limits.
 
 ---
 
-## 📄 License
+## Troubleshooting
+
+- **`openssl/sha.h: No such file or directory`**: install the OpenSSL headers (`libssl-dev`, `openssl-devel` or `openssl@3`; see [Quick start](#quick-start)).
+- **Forgot the admin password?** Delete `adminpwd.dat` and open Admin again to create a new one. Products, customers and bills are not affected.
+- **"N line(s) that could not be read" at admin login:** a line in that `.dat` file is damaged or was edited by hand. The app ignores it but keeps it in the file. Fix or delete that line.
+- **"adminpwd.dat is damaged or unreadable":** the app will not let anyone set a new password over a damaged file. Restore it from a backup, or delete it to set a new password.
+- **Where are my receipts?** In `receipts/` next to the data files, or under `$SAHUJI_DATA_DIR`.
+
+---
+
+## Roadmap
+
+- [ ] Switch password hashing to PBKDF2 (`PKCS5_PBKDF2_HMAC`), migrating existing records automatically
+- [ ] Payment methods other than cash (card / QR wallet), recorded on the bill
+- [ ] Returns and refunds that put stock back
+- [ ] Barcode / product-name search at checkout
+- [ ] Configurable shop name, address and PAN/VAT number on receipts
+- [ ] Optional SQLite storage for larger shops (and safe use by several registers at once)
+- [ ] Loyalty points based on customer spend
+
+Ideas and pull requests are welcome.
+
+---
+
+## Contributing
+
+1. Fork the repository and create a branch.
+2. Make your change and add a test in `tests/test_main.cpp` if it changes behaviour.
+3. Run `cmake --build build && ctest --test-dir build` before you push.
+4. Keep the code portable (Linux, macOS, Windows) and keep it free of new dependencies.
+5. Open a pull request. Report bugs in [Issues](https://github.com/Prarambha369/Sahuji-Cashier/issues).
+
+---
+
+## License
+
 This project is licensed under the [Apache License 2.0](LICENSE).
 
 ---
