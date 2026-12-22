@@ -45,7 +45,7 @@
 !/venv/bin/
 !/venv/lib64/
 !/venv/pyvenv.cfg
-!/.idea/
+.idea/
 
 # Build output
 build/
